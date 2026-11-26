@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M3U Maker</title>
+<style>
+  :root { --bg: #0e1014; --panel: #171a21; --line: #262a34; --text: #e8eaef; --dim: #8b92a1; --accent: #34d1c0; --warn: #f0b44c; --bad: #ff7b7b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 16px 22px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; flex-wrap: wrap; }
+  header h1 { font-size: 19px; margin: 0; }
+  header .sp { flex: 1; }
+  main { max-width: 1180px; margin: 0 auto; padding: 22px; }
+  button, .btn { background: #232834; color: var(--text); border: 1px solid #303644; border-radius: 9px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #4a5266; }
+  button.primary { background: var(--accent); color: #062420; border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  textarea, input, select { width: 100%; background: #10131a; color: var(--text); border: 1px solid #2c3240; border-radius: 9px; padding: 9px 11px; font: inherit; }
+  textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  label { display: block; color: var(--dim); font-size: 13px; margin: 12px 0 5px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--dim); }
+  .small { font-size: 13px; }
+  #status { color: var(--dim); font-size: 14px; }
+  .tabs { display: flex; gap: 6px; margin: 4px 0 14px; }
+  .tabs button.on { background: #2b3342; border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .item { display: flex; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .item img, .item .noimg { width: 78px; height: 117px; border-radius: 8px; object-fit: cover; background: #222733; flex: none; }
+  .item .noimg { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 12px; text-align: center; padding: 6px; }
+  .item .body { flex: 1; min-width: 0; }
+  .item .t { font-weight: 600; }
+  .item .u { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .p { color: var(--dim); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 0; }
+  .item .acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .item .acts button { padding: 4px 9px; font-size: 13px; }
+  .item .acts input { width: 140px; padding: 4px 8px; font-size: 13px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 6px; background: #2a3040; color: var(--dim); margin-left: 6px; }
+  .tag.ok { background: #153b36; color: var(--accent); } .tag.warn { background: #3d3014; color: var(--warn); } .tag.bad { background: #3d1c1c; color: var(--bad); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; width: min(640px, 94vw); padding: 20px; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .results { display: grid; gap: 8px; max-height: 55vh; overflow: auto; margin-top: 12px; }
+  .res { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; background: #10131a; cursor: pointer; }
+  .res:hover { outline: 1px solid var(--accent); }
+  .res img { width: 46px; height: 69px; object-fit: cover; border-radius: 6px; background: #222733; }
+  .note { font-size: 12px; color: var(--dim); margin-top: 26px; }
+  .link { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; word-break: break-all; background: #10131a; padding: 8px 10px; border-radius: 8px; }
+  .eps { font-size: 12px; color: var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>M3U Maker</h1>
+  <span id="status"></span>
+  <span class="sp"></span>
+  <button id="settingsBtn">Settings</button>
+  <button id="loadGist">Load from Gist</button>
+  <button id="saveGist" class="primary">Save to Gist</button>
+</header>
+<main>
+  <section class="card">
+    <strong>Add links</strong>
+    <p class="muted small" style="margin:6px 0 10px">One link per line, to your own movie and episode files (http://…). The title, year and S01E02 are read
+      from the file name, then looked up on TMDB for the poster, plot and rating. Links already in the library are skipped.</p>
+    <textarea id="links" placeholder="http://192.168.11.2/Movies/Inception.2010.1080p.mkv&#10;http://192.168.11.2/TV/Breaking.Bad.S01E01.Pilot.mkv"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="addBtn" class="primary">Add and look up</button>
+      <button id="retryBtn">Look up missing again</button>
+      <span class="sp"></span>
+      <button id="copyBtn">Copy JSON</button>
+      <button id="downloadBtn">Download JSON</button>
+      <button id="clearBtn">Clear library</button>
+    </div>
+    <div id="rawLink" style="margin-top:12px"></div>
+  </section>
+
+  <div class="tabs"><button data-tab="movies" class="on">Movies <span id="nMovies"></span></button><button data-tab="series">Series <span id="nSeries"></span></button></div>
+  <div id="list" class="grid"></div>
+
+  <p class="note">This product uses the TMDB API but is not endorsed or certified by TMDB. Your keys and library are kept in this browser only.</p>
+</main>
+
+<dialog id="settings">
+  <h3 style="margin-top:0">Settings</h3>
+  <label>TMDB API key (v3 key or v4 read access token) — free at themoviedb.org → Settings → API</label>
+  <input id="sTmdb" type="password" autocomplete="off">
+  <label>Language for titles and plots</label>
+  <input id="sLang" placeholder="en-US">
+  <label>GitHub token with "gist" permission — github.com → Settings → Developer settings → Personal access tokens</label>
+  <input id="sToken" type="password" autocomplete="off">
+  <label>Gist ID (the code in your Gist's address; leave empty to create a new secret Gist on first save)</label>
+  <input id="sGist" placeholder="bf323bab64b08cbe0cb0878ea8b917f7">
+  <label>File name in the Gist</label>
+  <input id="sFile" placeholder="movies.json">
+  <label>Playlist name (shown on the TV)</label>
+  <input id="sName" placeholder="My Movies">
+  <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input id="sAuto" type="checkbox" style="width:auto"> Save to the Gist automatically after every change</label>
+  <div class="row" style="margin-top:16px"><button id="sSave" class="primary">Save</button><button id="sCancel">Cancel</button></div>
+</dialog>
+
+<dialog id="matcher">
+  <h3 style="margin-top:0" id="mTitle">Change match</h3>
+  <div class="row"><input id="mQuery" style="flex:1"><input id="mYear" style="width:90px" placeholder="Year"><button id="mGo" class="primary">Search</button></div>
+  <div class="results" id="mResults"></div>
+  <div class="row" style="margin-top:12px"><button id="mNone">No match (keep the file name)</button><span class="sp"></span><button id="mClose">Close</button></div>
+</dialog>
+
+<script>
+'use strict';
+const IMG = 'https://image.tmdb.org/t/p/';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+// ---------------------------------------------------------------- state (kept in this browser)
+const S = Object.assign({tmdb: '', lang: 'en-US', token: '', gist: '', file: 'movies.json', name: 'My Movies', owner: '', auto: true},
+  JSON.parse(localStorage.getItem('maker.settings') || '{}'));
+let L = JSON.parse(localStorage.getItem('maker.library') || '{"movies":[],"series":[]}');
+let tab = 'movies';
+const saveSettings = () => localStorage.setItem('maker.settings', JSON.stringify(S));
+let autoTimer = null;
+/** Keeps the library in this browser, and (auto-save on) writes it to the Gist a moment after the last change. */
+const saveLib = () => {
+  localStorage.setItem('maker.library', JSON.stringify(L));
+  if (S.auto && S.token && S.gist) { clearTimeout(autoTimer); autoTimer = setTimeout(() => saveToGist(true), 2500); }
+};
+const status = (t) => { $('status').textContent = t || ''; };
+
+// ---------------------------------------------------------------- reading file names
+const QUALITY = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|bluray|blu ray|brrip|bdrip|web ?dl|webrip|web|hdtv|dvdrip|hdrip|x264|x265|h ?264|h ?265|hevc|avc|aac\d?|ac3|eac3|ddp?5 ?1|dts|atmos|10bit|8bit|proper|repack|extended|remastered|unrated|imax|yify|yts|rarbg|dual audio|multi)\b.*$/i;
+function clean(s) {
+  return String(s || '').replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ').replace(/\s*[-–|:]+\s*$/, '').replace(/^\s*[-–|:]+\s*/, '').replace(/\s+/g, ' ').trim();
+}
+function readName(url) {
+  let seg = url.split(/[?#]/)[0].split('/').pop() || url;
+  try { seg = decodeURIComponent(seg); } catch (e) {}
+  const t = seg.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let m = t.match(/^(.*?)[\s\-(\[]*\bS(\d{1,2})\s*E(\d{1,3})\b(.*)$/i) || t.match(/^(.*?)[\s\-]+(\d{1,2})x(\d{2,3})\b(.*)$/i);
+  if (m) {
+    const series = clean(m[1].replace(/\(?((19|20)\d{2})\)?\s*$/, ''));
+    return {type: 'episode', series: series || 'Series', season: +m[2], episode: +m[3], title: clean(m[4].replace(QUALITY, ''))};
+  }
+  m = t.match(/^(.*?)[\s(\[]+((?:19|20)\d{2})(?:[)\]\s]|$)/);
+  if (m && clean(m[1])) return {type: 'movie', title: clean(m[1]), year: m[2]};
+  return {type: 'movie', title: clean(t.replace(QUALITY, '')) || t, year: ''};
+}
+
+// ---------------------------------------------------------------- TMDB
+async function tmdb(path, params) {
+  if (!S.tmdb) throw new Error('Add your TMDB key in Settings');
+  const u = new URL('https://api.themoviedb.org/3' + path);
+  const bearer = S.tmdb.length > 60;
+  if (!bearer) u.searchParams.set('api_key', S.tmdb);
+  u.searchParams.set('language', S.lang || 'en-US');
+  for (const k in (params || {})) if (params[k] !== '' && params[k] != null) u.searchParams.set(k, params[k]);
+  const r = await fetch(u, bearer ? {headers: {Authorization: 'Bearer ' + S.tmdb}} : {});
+  if (r.status === 401) throw new Error('TMDB didn\'t accept the key');
+  if (!r.ok) throw new Error('TMDB answered ' + r.status);
+  return r.json();
+}
+const genres = (d) => (d.genres || []).map((g) => g.name).join(', ');
+async function movieDetails(id) {
+  const d = await tmdb('/movie/' + id);
+  return {id: d.id, title: d.title, year: (d.release_date || '').slice(0, 4), plot: d.overview || '', rating: Math.round((d.vote_average || 0) * 10) / 10,
+    genre: genres(d), runtime: d.runtime || 0, logo: d.poster_path ? IMG + 'w342' + d.poster_path : '',
+    backdrop: d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : ''};
+}
+async function showDetails(id) {
+  const d = await tmdb('/tv/' + id);
+  return {id: d.id, title: d.name, year: (d.first_air_date || '').slice(0, 4), plot: d.overview || '', rating: Math.round((d.vote_average || 0) * 10) / 10,
+    genre: genres(d), logo: d.poster_path ? IMG + 'w342' + d.poster_path : '', backdrop: d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : ''};
+}
+async function findMovie(title, year) {
+  let r = await tmdb('/search/movie', {query: title, year: year});
+  if (!r.results.length && year) r = await tmdb('/search/movie', {query: title});
+  return r.results[0] ? movieDetails(r.results[0].id) : null;
+}
+async function findShow(name) {
+  const r = await tmdb('/search/tv', {query: name});
+  return r.results[0] ? showDetails(r.results[0].id) : null;
+}
+/** Episode titles, plots and pictures for the seasons the show has files for. */
+async function fillEpisodes(show) {
+  if (!show.tmdb) return;
+  const seasons = [...new Set(show.episodes.map((e) => e.season))];
+  for (const n of seasons) {
+    try {
+      const d = await tmdb('/tv/' + show.tmdb.id + '/season/' + n);
+      for (const e of show.episodes.filter((x) => x.season === n)) {
+        const t = (d.episodes || []).find((x) => x.episode_number === e.episode);
+        if (t) { e.title = t.name || e.title; e.plot = t.overview || ''; e.still = t.still_path ? IMG + 'w300' + t.still_path : ''; }
+      }
+    } catch (err) { /* a missing season keeps the file names */ }
+  }
+}
+
+// ---------------------------------------------------------------- adding and looking up
+async function pool(items, n, fn) {
+  let i = 0, done = 0;
+  await Promise.all(Array.from({length: Math.min(n, items.length)}, async () => {
+    while (i < items.length) { const it = items[i++]; await fn(it); status('Looking up… ' + (++done) + ' of ' + items.length); }
+  }));
+}
+async function lookUpMovie(m) {
+  try { m.tmdb = await findMovie(m.guess.title, m.guess.year); m.state = m.tmdb ? 'ok' : 'nomatch'; }
+  catch (e) { m.state = 'error'; m.err = e.message; }
+  if (m.tmdb && !m.group) m.group = (m.tmdb.genre || '').split(',')[0] || 'Movies';
+}
+async function lookUpShow(s) {
+  try {
+    s.tmdb = await findShow(s.guess);
+    s.state = s.tmdb ? 'ok' : 'nomatch';
+    if (s.tmdb) { if (!s.group) s.group = (s.tmdb.genre || '').split(',')[0] || 'Series'; await fillEpisodes(s); }
+  } catch (e) { s.state = 'error'; s.err = e.message; }
+}
+
+async function addLinks() {
+  const known = new Set(L.movies.map((m) => m.url).concat(...L.series.map((s) => s.episodes.map((e) => e.url))));
+  // Links copied from a file browser often keep their spaces: encode them so the TV can open the link.
+  const lines = [...new Set($('links').value.split(/\r?\n/).map((x) => x.trim()).filter((x) => /^https?:\/\/\S/i.test(x))
+    .map((x) => x.replace(/ /g, '%20')))].filter((x) => !known.has(x));
+  if (!lines.length) { status('No new http:// links to add'); return; }
+  const newMovies = [], newShows = new Set();
+  for (const url of lines) {
+    const g = readName(url);
+    if (g.type === 'episode') {
+      const key = g.series.toLowerCase();
+      let s = L.series.find((x) => x.key === key);
+      if (!s) { s = {key, guess: g.series, episodes: [], state: 'new', group: ''}; L.series.push(s); }
+      s.episodes.push({url, season: g.season, episode: g.episode, title: g.title, plot: '', still: ''});
+      s.episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
+      newShows.add(s);
+    } else {
+      const m = {url, guess: {title: g.title, year: g.year}, state: 'new', group: ''};
+      L.movies.push(m);
+      newMovies.push(m);
+    }
+  }
+  $('links').value = '';
+  saveLib(); render();
+  await pool(newMovies, 4, lookUpMovie);
+  await pool([...newShows], 2, async (s) => { if (s.state !== 'ok') await lookUpShow(s); else await fillEpisodes(s); });
+  saveLib(); render();
+  status('Added ' + newMovies.length + ' movie' + (newMovies.length === 1 ? '' : 's') + ' and ' + [...newShows].reduce((n, s) => n + 1, 0) + ' series. Check the matches, then Save to Gist.');
+}
+
+async function retry() {
+  const ms = L.movies.filter((m) => m.state !== 'ok' && m.state !== 'manual');
+  const ss = L.series.filter((s) => s.state !== 'ok' && s.state !== 'manual');
+  await pool(ms, 4, lookUpMovie);
+  await pool(ss, 2, lookUpShow);
+  saveLib(); render(); status('Done');
+}
+
+// ---------------------------------------------------------------- the list
+function render() {
+  $('nMovies').textContent = L.movies.length ? '(' + L.movies.length + ')' : '';
+  $('nSeries').textContent = L.series.length ? '(' + L.series.length + ')' : '';
+  const items = tab === 'movies' ? L.movies : L.series;
+  if (!items.length) { $('list').innerHTML = '<p class="muted">Nothing here yet. Paste links above.</p>'; return; }
+  $('list').innerHTML = items.map((x, i) => {
+    const t = x.tmdb, tag = x.state === 'ok' ? '<span class="tag ok">matched</span>' : x.state === 'manual' ? '<span class="tag">file name</span>'
+      : x.state === 'nomatch' ? '<span class="tag warn">no match</span>' : x.state === 'error' ? '<span class="tag bad">' + esc(x.err || 'error') + '</span>' : '<span class="tag">looking up…</span>';
+    const title = t ? t.title + (t.year ? ' (' + t.year + ')' : '') : (tab === 'movies' ? x.guess.title + (x.guess.year ? ' (' + x.guess.year + ')' : '') : x.guess);
+    const img = t && t.logo ? '<img loading="lazy" src="' + esc(t.logo) + '" alt="">' : '<div class="noimg">no poster</div>';
+    const sub = tab === 'movies' ? '<div class="u" title="' + esc(x.url) + '">' + esc(x.url) + '</div>'
+      : '<div class="eps">' + x.episodes.length + ' episode' + (x.episodes.length === 1 ? '' : 's') + ', season ' + [...new Set(x.episodes.map((e) => e.season))].join(', ') + '</div>';
+    const meta = t ? '<div class="u">' + [t.rating ? '★ ' + t.rating : '', t.genre, t.runtime ? t.runtime + ' min' : ''].filter(Boolean).map(esc).join(' · ') + '</div>' : '';
+    return '<div class="item">' + img + '<div class="body"><div class="t">' + esc(title) + tag + '</div>' + meta + sub +
+      (t && t.plot ? '<div class="p">' + esc(t.plot) + '</div>' : '') +
+      '<div class="acts"><input data-group="' + i + '" value="' + esc(x.group) + '" placeholder="Category">' +
+      '<button data-match="' + i + '">Change match</button><button data-remove="' + i + '">Remove</button></div></div></div>';
+  }).join('');
+}
+
+$('list').addEventListener('change', (e) => {
+  const i = e.target.getAttribute('data-group');
+  if (i == null) return;
+  (tab === 'movies' ? L.movies : L.series)[+i].group = e.target.value.trim();
+  saveLib();
+});
+$('list').addEventListener('click', (e) => {
+  const items = tab === 'movies' ? L.movies : L.series;
+  const r = e.target.getAttribute('data-remove'), m = e.target.getAttribute('data-match');
+  if (r != null) { items.splice(+r, 1); saveLib(); render(); }
+  if (m != null) openMatcher(items[+m]);
+});
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+  tab = b.getAttribute('data-tab');
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  render();
+}));
+
+// ---------------------------------------------------------------- changing a match by hand
+let matching = null;
+function openMatcher(x) {
+  matching = x;
+  $('mTitle').textContent = 'Change match: ' + (tab === 'movies' ? x.url.split('/').pop() : x.guess);
+  $('mQuery').value = tab === 'movies' ? x.guess.title : x.guess;
+  $('mYear').value = tab === 'movies' ? x.guess.year : '';
+  $('mResults').innerHTML = '';
+  $('matcher').showModal();
+  search();
+}
+async function search() {
+  try {
+    const r = tab === 'movies' ? await tmdb('/search/movie', {query: $('mQuery').value, year: $('mYear').value})
+      : await tmdb('/search/tv', {query: $('mQuery').value, first_air_date_year: $('mYear').value});
+    $('mResults').innerHTML = r.results.slice(0, 12).map((x) => '<div class="res" data-id="' + x.id + '">' +
+      (x.poster_path ? '<img src="' + IMG + 'w92' + x.poster_path + '">' : '<img>') + '<div><b>' + esc(x.title || x.name) + '</b> ' +
+      esc((x.release_date || x.first_air_date || '').slice(0, 4)) + '<div class="muted small">' + esc((x.overview || '').slice(0, 140)) + '</div></div></div>').join('')
+      || '<p class="muted">No results.</p>';
+  } catch (e) { $('mResults').innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; }
+}
+$('mGo').onclick = search;
+$('mQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+$('mResults').addEventListener('click', async (e) => {
+  const row = e.target.closest('.res');
+  if (!row || !matching) return;
+  const id = row.getAttribute('data-id');
+  status('Getting details…');
+  try {
+    if (tab === 'movies') { matching.tmdb = await movieDetails(id); }
+    else { matching.tmdb = await showDetails(id); await fillEpisodes(matching); }
+    matching.state = 'ok';
+    if (!matching.group) matching.group = (matching.tmdb.genre || '').split(',')[0] || (tab === 'movies' ? 'Movies' : 'Series');
+    saveLib(); render(); status('');
+    $('matcher').close();
+  } catch (err) { status(err.message); }
+});
+$('mNone').onclick = () => { if (matching) { matching.tmdb = null; matching.state = 'manual'; saveLib(); render(); } $('matcher').close(); };
+$('mClose').onclick = () => $('matcher').close();
+
+// ---------------------------------------------------------------- the playlist file for the TV
+function playlist() {
+  return {
+    name: S.name || 'My Movies',
+    maker: {version: 1, made: new Date().toISOString()},
+    movies: L.movies.map((m) => {
+      const t = m.tmdb || {};
+      const title = t.title || m.guess.title, year = t.year || m.guess.year;
+      return {type: 'movie', name: title + (year ? ' (' + year + ')' : ''), url: m.url, logo: t.logo || '', backdrop: t.backdrop || '',
+        plot: t.plot || '', year: year || '', rating: t.rating || 0, genre: t.genre || '', runtime: t.runtime || 0,
+        group: m.group || 'Movies', tmdb: t.id || 0, file_title: m.guess.title, file_year: m.guess.year || ''};
+    }),
+    series: L.series.map((s) => {
+      const t = s.tmdb || {};
+      return {type: 'series', name: t.title || s.guess, logo: t.logo || '', backdrop: t.backdrop || '', plot: t.plot || '', year: t.year || '',
+        rating: t.rating || 0, genre: t.genre || '', group: s.group || 'Series', tmdb: t.id || 0, file_name: s.guess,
+        episodes: s.episodes.map((e) => ({season: e.season, episode: e.episode, title: e.title || '', url: e.url, plot: e.plot || '', still: e.still || ''}))};
+    })
+  };
+}
+const text = () => JSON.stringify(playlist(), null, 1);
+
+/** Back from a saved file: so the library can be continued on another device. */
+function fromFile(d) {
+  const lib = {movies: [], series: []};
+  (d.movies || []).forEach((m) => lib.movies.push({url: m.url, guess: {title: m.file_title || m.name, year: m.file_year || ''}, group: m.group || '',
+    state: m.tmdb ? 'ok' : 'manual', tmdb: m.tmdb ? {id: m.tmdb, title: String(m.name).replace(/\s*\(\d{4}\)$/, ''), year: m.year, plot: m.plot, rating: m.rating,
+      genre: m.genre, runtime: m.runtime, logo: m.logo, backdrop: m.backdrop} : null}));
+  (d.series || []).forEach((s) => lib.series.push({key: String(s.file_name || s.name).toLowerCase(), guess: s.file_name || s.name, group: s.group || '',
+    state: s.tmdb ? 'ok' : 'manual', tmdb: s.tmdb ? {id: s.tmdb, title: s.name, year: s.year, plot: s.plot, rating: s.rating, genre: s.genre, logo: s.logo, backdrop: s.backdrop} : null,
+    episodes: (s.episodes || []).map((e) => ({url: e.url, season: e.season, episode: e.episode, title: e.title, plot: e.plot, still: e.still}))}));
+  return lib;
+}
+
+async function github(path, opts) {
+  if (!S.token) throw new Error('Add a GitHub token with "gist" permission in Settings');
+  const r = await fetch('https://api.github.com' + path, Object.assign({}, opts, {headers: {Authorization: 'Bearer ' + S.token,
+    Accept: 'application/vnd.github+json', 'Content-Type': 'application/json'}}));
+  if (r.status === 401) throw new Error('GitHub didn\'t accept the token');
+  if (r.status === 404) throw new Error('Gist not found (check the Gist ID, and that the token can see it)');
+  if (!r.ok) throw new Error('GitHub answered ' + r.status);
+  return r.json();
+}
+function showRaw() {
+  if (!S.gist || !S.owner) { $('rawLink').innerHTML = ''; return; }
+  const raw = 'https://gist.githubusercontent.com/' + S.owner + '/' + S.gist + '/raw/' + (S.file || 'movies.json');
+  $('rawLink').innerHTML = '<div class="muted small">Link for the TV (add it to your playlists file as {"name": "' + esc(S.name || 'My Movies') + '", "url": "…"}):</div><div class="link">' + esc(raw) + '</div>';
+}
+async function saveToGist(auto) {
+  try {
+    status(auto ? 'Saving to Gist…' : 'Saving…');
+    const files = {}; files[S.file || 'movies.json'] = {content: text()};
+    const g = S.gist ? await github('/gists/' + S.gist, {method: 'PATCH', body: JSON.stringify({files})})
+      : await github('/gists', {method: 'POST', body: JSON.stringify({public: false, description: 'M3U Player movies', files})});
+    S.gist = g.id; S.owner = g.owner && g.owner.login || S.owner; saveSettings(); showRaw();
+    status((auto ? 'Saved to Gist automatically' : 'Saved to Gist') + ' at ' + new Date().toLocaleTimeString() + '. The TV picks it up at its next sync.');
+  } catch (e) { status('Couldn\'t save to Gist: ' + e.message); }
+}
+$('saveGist').onclick = () => { clearTimeout(autoTimer); saveToGist(false); };
+$('loadGist').onclick = async () => {
+  try {
+    if (!S.gist) throw new Error('Put the Gist ID in Settings');
+    status('Loading…');
+    const g = await github('/gists/' + S.gist);
+    S.owner = g.owner && g.owner.login || S.owner; saveSettings(); showRaw();
+    const f = g.files[S.file || 'movies.json'];
+    if (!f) throw new Error('The Gist has no file named ' + (S.file || 'movies.json'));
+    const content = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
+    L = fromFile(JSON.parse(content)); saveLib(); render();
+    status('Loaded ' + L.movies.length + ' movies and ' + L.series.length + ' series from the Gist.');
+  } catch (e) { status(e.message); }
+};
+$('copyBtn').onclick = async () => { await navigator.clipboard.writeText(text()); status('Copied'); };
+$('downloadBtn').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text()], {type: 'application/json'}));
+  a.download = S.file || 'movies.json';
+  a.click();
+};
+$('clearBtn').onclick = () => { if (confirm('Remove everything from the library in this browser? (Your Gist stays as it is.)')) { L = {movies: [], series: []}; saveLib(); render(); } };
+$('addBtn').onclick = () => addLinks().catch((e) => status(e.message));
+$('retryBtn').onclick = () => retry().catch((e) => status(e.message));
+
+// ---------------------------------------------------------------- settings
+$('settingsBtn').onclick = () => {
+  $('sAuto').checked = S.auto !== false;
+  $('sTmdb').value = S.tmdb; $('sLang').value = S.lang; $('sToken').value = S.token; $('sGist').value = S.gist; $('sFile').value = S.file; $('sName').value = S.name;
+  $('settings').showModal();
+};
+$('sSave').onclick = () => {
+  const gist = $('sGist').value.trim().replace(/^.*gist\.github(usercontent)?\.com\/[^/]+\//, '').split(/[/?#]/)[0];
+  if (gist !== S.gist) S.owner = '';
+  Object.assign(S, {tmdb: $('sTmdb').value.trim(), lang: $('sLang').value.trim() || 'en-US', token: $('sToken').value.trim(), gist: gist,
+    file: $('sFile').value.trim() || 'movies.json', name: $('sName').value.trim() || 'My Movies', auto: $('sAuto').checked});
+  saveSettings(); showRaw(); $('settings').close();
+};
+$('sCancel').onclick = () => $('settings').close();
+
+render();
+showRaw();
+if (!S.tmdb) status('Start in Settings: add your TMDB key.');
+</script>
+</body>
+</html>
