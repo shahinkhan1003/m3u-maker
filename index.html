@@ -71,6 +71,7 @@
       <span class="sp"></span>
       <button id="copyBtn">Copy JSON</button>
       <button id="downloadBtn">Download JSON</button>
+      <button id="dupBtn" disabled>No duplicates</button>
       <button id="clearBtn">Clear library</button>
     </div>
     <div id="rawLink" style="margin-top:12px"></div>
@@ -128,14 +129,15 @@ const saveLib = () => {
 const status = (t) => { $('status').textContent = t || ''; };
 
 // ---------------------------------------------------------------- reading file names
-const QUALITY = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|bluray|blu ray|brrip|bdrip|web ?dl|webrip|web|hdtv|dvdrip|hdrip|x264|x265|h ?264|h ?265|hevc|avc|aac\d?|ac3|eac3|ddp?5 ?1|dts|atmos|10bit|8bit|proper|repack|extended|remastered|unrated|imax|yify|yts|rarbg|dual audio|multi)\b.*$/i;
+const QUALITY = /\b(\d{3,4}kb(ps)?|2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|bluray|blu ray|brrip|bdrip|web ?dl|webrip|web|hdtv|dvdrip|hdrip|x264|x265|h ?264|h ?265|hevc|avc|aac\d?|ac3|eac3|ddp?5 ?1|dts|atmos|10bit|8bit|proper|repack|extended|remastered|unrated|imax|yify|yts|rarbg|dual audio|multi)\b.*$/i;
 function clean(s) {
   return String(s || '').replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ').replace(/\s*[-–|:]+\s*$/, '').replace(/^\s*[-–|:]+\s*/, '').replace(/\s+/g, ' ').trim();
 }
 function readName(url) {
   let seg = url.split(/[?#]/)[0].split('/').pop() || url;
   try { seg = decodeURIComponent(seg); } catch (e) {}
-  const t = seg.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let t = seg.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!/\s/.test(t)) t = t.replace(/-+/g, ' ');   // Names-Like-This
   let m = t.match(/^(.*?)[\s\-(\[]*\bS(\d{1,2})\s*E(\d{1,3})\b(.*)$/i) || t.match(/^(.*?)[\s\-]+(\d{1,2})x(\d{2,3})\b(.*)$/i);
   if (m) {
     const series = clean(m[1].replace(/\(?((19|20)\d{2})\)?\s*$/, ''));
@@ -215,12 +217,30 @@ async function lookUpShow(s) {
   } catch (e) { s.state = 'error'; s.err = e.message; }
 }
 
+/** One key for the same link written different ways: %20 or a space, upper/lower-case host, a trailing # or /. */
+function linkKey(u) {
+  let x = String(u || '').trim().replace(/#.*$/, '');
+  try { x = decodeURI(x); } catch (e) {}
+  const m = x.match(/^([a-z]+:\/\/)([^/?]+)(.*)$/i);
+  if (m) x = m[1].toLowerCase() + m[2].toLowerCase() + m[3];
+  return x.replace(/\/+$/, '').replace(/\s+/g, ' ');
+}
+
 async function addLinks() {
-  const known = new Set(L.movies.map((m) => m.url).concat(...L.series.map((s) => s.episodes.map((e) => e.url))));
-  // Links copied from a file browser often keep their spaces: encode them so the TV can open the link.
-  const lines = [...new Set($('links').value.split(/\r?\n/).map((x) => x.trim()).filter((x) => /^https?:\/\/\S/i.test(x))
-    .map((x) => x.replace(/ /g, '%20')))].filter((x) => !known.has(x));
-  if (!lines.length) { status('No new http:// links to add'); return; }
+  const known = new Set(L.movies.map((m) => linkKey(m.url)).concat(...L.series.map((s) => s.episodes.map((e) => linkKey(e.url)))));
+  const pasted = $('links').value.split(/\r?\n/).map((x) => x.trim()).filter((x) => /^https?:\/\/\S/i.test(x));
+  let inPaste = 0, inLibrary = 0, sameEpisode = 0;
+  const seen = new Set(), lines = [];
+  for (const x of pasted) {
+    const k = linkKey(x);
+    if (known.has(k)) { inLibrary++; continue; }
+    if (seen.has(k)) { inPaste++; continue; }
+    seen.add(k);
+    lines.push(x.replace(/ /g, '%20'));   // links copied from a file browser often keep their spaces
+  }
+  const skipped = () => [inPaste ? inPaste + ' repeated in what you pasted' : '', inLibrary ? inLibrary + ' already in the library' : '',
+    sameEpisode ? sameEpisode + ' episode' + (sameEpisode === 1 ? '' : 's') + ' already there from another link' : ''].filter(Boolean);
+  if (!lines.length) { status('No new links to add' + (skipped().length ? ' (skipped: ' + skipped().join(', ') + ')' : '')); return; }
   const newMovies = [], newShows = new Set();
   for (const url of lines) {
     const g = readName(url);
@@ -228,6 +248,7 @@ async function addLinks() {
       const key = g.series.toLowerCase();
       let s = L.series.find((x) => x.key === key);
       if (!s) { s = {key, guess: g.series, episodes: [], state: 'new', group: ''}; L.series.push(s); }
+      if (s.episodes.some((e) => e.season === g.season && e.episode === g.episode)) { sameEpisode++; continue; }
       s.episodes.push({url, season: g.season, episode: g.episode, title: g.title, plot: '', still: ''});
       s.episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
       newShows.add(s);
@@ -242,7 +263,10 @@ async function addLinks() {
   await pool(newMovies, 4, lookUpMovie);
   await pool([...newShows], 2, async (s) => { if (s.state !== 'ok') await lookUpShow(s); else await fillEpisodes(s); });
   saveLib(); render();
-  status('Added ' + newMovies.length + ' movie' + (newMovies.length === 1 ? '' : 's') + ' and ' + [...newShows].reduce((n, s) => n + 1, 0) + ' series. Check the matches, then Save to Gist.');
+  const dup = duplicates();
+  status('Added ' + newMovies.length + ' movie' + (newMovies.length === 1 ? '' : 's') + ' and ' + newShows.size + ' series.' +
+    (skipped().length ? ' Skipped: ' + skipped().join(', ') + '.' : '') +
+    (dup.count ? ' ' + dup.count + (dup.count === 1 ? ' looks' : ' look') + ' like the same title as another file: see the "duplicate" tags, or press Remove duplicates.' : ' Check the matches, then Save to Gist.'));
 }
 
 async function retry() {
@@ -253,8 +277,61 @@ async function retry() {
   saveLib(); render(); status('Done');
 }
 
+/**
+ * Repeats in the library: the same link twice (written differently), the same TMDB movie in two files (720p and
+ * 1080p, say), the same series under two names, the same episode twice. The first one added is kept.
+ */
+function duplicates() {
+  const extra = new Set(), links = new Map(), films = new Map(), shows = new Map();
+  L.movies.forEach((m) => {
+    const lk = linkKey(m.url), fk = m.tmdb && m.tmdb.id ? 'm' + m.tmdb.id : '';
+    if (links.has(lk) || (fk && films.has(fk))) { extra.add(m); m.dupOf = (links.get(lk) || films.get(fk)); }
+    else { delete m.dupOf; links.set(lk, m); if (fk) films.set(fk, m); }
+  });
+  let eps = 0;
+  L.series.forEach((s) => {
+    const sk = s.tmdb && s.tmdb.id ? 's' + s.tmdb.id : 'n' + s.key;
+    if (shows.has(sk)) { extra.add(s); s.dupOf = shows.get(sk); }
+    else { delete s.dupOf; shows.set(sk, s); }
+    const seen = new Set();
+    s.dupEps = s.episodes.filter((e) => {
+      const k = e.season + 'x' + e.episode, lk = linkKey(e.url);
+      if (seen.has(k) || links.has(lk)) return true;
+      seen.add(k); links.set(lk, s);
+      return false;
+    }).length;
+    eps += s.dupEps;
+  });
+  return {items: extra, episodes: eps, count: extra.size + eps};
+}
+
+/** Keeps the first of each repeat: series under two names are merged into the first. */
+function removeDuplicates() {
+  const d = duplicates();
+  if (!d.count) { status('No duplicates found'); return; }
+  L.series.forEach((s) => {
+    if (s.dupOf) s.dupOf.episodes = s.dupOf.episodes.concat(s.episodes);
+  });
+  L.movies = L.movies.filter((m) => !d.items.has(m));
+  L.series = L.series.filter((s) => !d.items.has(s));
+  L.series.forEach((s) => {
+    const seen = new Set(), links = new Set();
+    s.episodes = s.episodes.filter((e) => {
+      const k = e.season + 'x' + e.episode, lk = linkKey(e.url);
+      if (seen.has(k) || links.has(lk)) return false;
+      seen.add(k); links.add(lk);
+      return true;
+    }).sort((a, b) => a.season - b.season || a.episode - b.episode);
+  });
+  saveLib(); render();
+  status('Removed ' + d.count + ' duplicate' + (d.count === 1 ? '' : 's') + ', kept the first of each.');
+}
+
 // ---------------------------------------------------------------- the list
 function render() {
+  const dup = duplicates();
+  $('dupBtn').textContent = dup.count ? 'Remove ' + dup.count + ' duplicate' + (dup.count === 1 ? '' : 's') : 'No duplicates';
+  $('dupBtn').disabled = !dup.count;
   $('nMovies').textContent = L.movies.length ? '(' + L.movies.length + ')' : '';
   $('nSeries').textContent = L.series.length ? '(' + L.series.length + ')' : '';
   const items = tab === 'movies' ? L.movies : L.series;
@@ -262,12 +339,14 @@ function render() {
   $('list').innerHTML = items.map((x, i) => {
     const t = x.tmdb, tag = x.state === 'ok' ? '<span class="tag ok">matched</span>' : x.state === 'manual' ? '<span class="tag">file name</span>'
       : x.state === 'nomatch' ? '<span class="tag warn">no match</span>' : x.state === 'error' ? '<span class="tag bad">' + esc(x.err || 'error') + '</span>' : '<span class="tag">looking up…</span>';
+    const dtag = x.dupOf ? '<span class="tag warn" title="Same as an earlier entry">duplicate</span>'
+      : x.dupEps ? '<span class="tag warn">' + x.dupEps + ' repeated episode' + (x.dupEps === 1 ? '' : 's') + '</span>' : '';
     const title = t ? t.title + (t.year ? ' (' + t.year + ')' : '') : (tab === 'movies' ? x.guess.title + (x.guess.year ? ' (' + x.guess.year + ')' : '') : x.guess);
     const img = t && t.logo ? '<img loading="lazy" src="' + esc(t.logo) + '" alt="">' : '<div class="noimg">no poster</div>';
     const sub = tab === 'movies' ? '<div class="u" title="' + esc(x.url) + '">' + esc(x.url) + '</div>'
       : '<div class="eps">' + x.episodes.length + ' episode' + (x.episodes.length === 1 ? '' : 's') + ', season ' + [...new Set(x.episodes.map((e) => e.season))].join(', ') + '</div>';
     const meta = t ? '<div class="u">' + [t.rating ? '★ ' + t.rating : '', t.genre, t.runtime ? t.runtime + ' min' : ''].filter(Boolean).map(esc).join(' · ') + '</div>' : '';
-    return '<div class="item">' + img + '<div class="body"><div class="t">' + esc(title) + tag + '</div>' + meta + sub +
+    return '<div class="item">' + img + '<div class="body"><div class="t">' + esc(title) + tag + dtag + '</div>' + meta + sub +
       (t && t.plot ? '<div class="p">' + esc(t.plot) + '</div>' : '') +
       '<div class="acts"><input data-group="' + i + '" value="' + esc(x.group) + '" placeholder="Category">' +
       '<button data-match="' + i + '">Change match</button><button data-remove="' + i + '">Remove</button></div></div></div>';
@@ -411,6 +490,7 @@ $('downloadBtn').onclick = () => {
   a.download = S.file || 'movies.json';
   a.click();
 };
+$('dupBtn').onclick = removeDuplicates;
 $('clearBtn').onclick = () => { if (confirm('Remove everything from the library in this browser? (Your Gist stays as it is.)')) { L = {movies: [], series: []}; saveLib(); render(); } };
 $('addBtn').onclick = () => addLinks().catch((e) => status(e.message));
 $('retryBtn').onclick = () => retry().catch((e) => status(e.message));
