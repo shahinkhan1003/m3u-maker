@@ -117,13 +117,51 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({'&': '
 // ---------------------------------------------------------------- state (kept in this browser)
 const S = Object.assign({tmdb: '', lang: 'en-US', token: '', gist: '', file: 'movies.json', name: 'My Movies', owner: '', auto: true},
   JSON.parse(localStorage.getItem('maker.settings') || '{}'));
-let L = JSON.parse(localStorage.getItem('maker.library') || '{"movies":[],"series":[]}');
-let tab = 'movies';
+let L = {movies: [], series: []};
+let tab = 'movies', shown = 300;   // cards drawn at a time: big libraries stay quick
 const saveSettings = () => localStorage.setItem('maker.settings', JSON.stringify(S));
-let autoTimer = null;
+
+// The library lives in IndexedDB: hundreds of MB, where localStorage stops at about 5 MB.
+let dbp = null;
+function db() {
+  if (!dbp) dbp = new Promise((ok, fail) => {
+    const r = indexedDB.open('m3u-maker', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => fail(r.error);
+  });
+  return dbp;
+}
+async function dbGet(key) {
+  const d = await db();
+  return new Promise((ok, fail) => { const q = d.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => ok(q.result); q.onerror = () => fail(q.error); });
+}
+async function dbPut(key, value) {
+  const d = await db();
+  return new Promise((ok, fail) => {
+    const t = d.transaction('kv', 'readwrite');
+    t.objectStore('kv').put(value, key);
+    t.oncomplete = () => ok();
+    t.onerror = t.onabort = () => fail(t.error || new Error('Couldn\'t save the library in this browser'));
+  });
+}
+/** The library: from IndexedDB, or moved over from localStorage (older versions kept it there). */
+async function loadLib() {
+  let lib = null;
+  try { lib = await dbGet('library'); } catch (e) { status('This browser can\'t store the library: ' + e.message); }
+  const old = localStorage.getItem('maker.library');
+  if (!lib && old) {
+    try { lib = JSON.parse(old); await dbPut('library', lib); } catch (e) {}
+  }
+  if (old && lib) localStorage.removeItem('maker.library');   // moved: free the small store
+  L = lib && lib.movies ? lib : {movies: [], series: []};
+}
+
+let autoTimer = null, libTimer = null;
 /** Keeps the library in this browser, and (auto-save on) writes it to the Gist a moment after the last change. */
 const saveLib = () => {
-  localStorage.setItem('maker.library', JSON.stringify(L));
+  clearTimeout(libTimer);
+  libTimer = setTimeout(() => dbPut('library', L).catch((e) => status('Couldn\'t keep the library in this browser: ' + e.message)), 300);
   if (S.auto && S.token && S.gist) { clearTimeout(autoTimer); autoTimer = setTimeout(() => saveToGist(true), 2500); }
 };
 const status = (t) => { $('status').textContent = t || ''; };
@@ -336,7 +374,7 @@ function render() {
   $('nSeries').textContent = L.series.length ? '(' + L.series.length + ')' : '';
   const items = tab === 'movies' ? L.movies : L.series;
   if (!items.length) { $('list').innerHTML = '<p class="muted">Nothing here yet. Paste links above.</p>'; return; }
-  $('list').innerHTML = items.map((x, i) => {
+  $('list').innerHTML = items.slice(0, shown).map((x, i) => {
     const t = x.tmdb, tag = x.state === 'ok' ? '<span class="tag ok">matched</span>' : x.state === 'manual' ? '<span class="tag">file name</span>'
       : x.state === 'nomatch' ? '<span class="tag warn">no match</span>' : x.state === 'error' ? '<span class="tag bad">' + esc(x.err || 'error') + '</span>' : '<span class="tag">looking up…</span>';
     const dtag = x.dupOf ? '<span class="tag warn" title="Same as an earlier entry">duplicate</span>'
@@ -350,7 +388,8 @@ function render() {
       (t && t.plot ? '<div class="p">' + esc(t.plot) + '</div>' : '') +
       '<div class="acts"><input data-group="' + i + '" value="' + esc(x.group) + '" placeholder="Category">' +
       '<button data-match="' + i + '">Change match</button><button data-remove="' + i + '">Remove</button></div></div></div>';
-  }).join('');
+  }).join('') + (items.length > shown ? '<div class="row" style="grid-column:1/-1;justify-content:center"><button id="moreBtn">Show more (' +
+    (items.length - shown) + ' not shown)</button></div>' : '');
 }
 
 $('list').addEventListener('change', (e) => {
@@ -361,12 +400,14 @@ $('list').addEventListener('change', (e) => {
 });
 $('list').addEventListener('click', (e) => {
   const items = tab === 'movies' ? L.movies : L.series;
+  if (e.target.id === 'moreBtn') { shown += 300; render(); return; }
   const r = e.target.getAttribute('data-remove'), m = e.target.getAttribute('data-match');
   if (r != null) { items.splice(+r, 1); saveLib(); render(); }
   if (m != null) openMatcher(items[+m]);
 });
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
   tab = b.getAttribute('data-tab');
+  shown = 300;
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
   render();
 }));
@@ -431,7 +472,7 @@ function playlist() {
     })
   };
 }
-const text = () => JSON.stringify(playlist(), null, 1);
+const text = () => JSON.stringify(playlist());   // compact: large libraries stay small enough for GitHub
 
 /** Back from a saved file: so the library can be continued on another device. */
 function fromFile(d) {
@@ -510,9 +551,12 @@ $('sSave').onclick = () => {
 };
 $('sCancel').onclick = () => $('settings').close();
 
-render();
-showRaw();
-if (!S.tmdb) status('Start in Settings: add your TMDB key.');
+loadLib().then(() => {
+  render();
+  showRaw();
+  if (!S.tmdb) status('Start in Settings: add your TMDB key.');
+  else if (L.movies.length || L.series.length) status('Library: ' + L.movies.length + ' movies and ' + L.series.length + ' series.');
+});
 </script>
 </body>
 </html>
